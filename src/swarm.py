@@ -59,12 +59,98 @@ def run_lmg_swarm(cmd_path, swarm_time, gb, num_threads, log_dir, partition, n_b
     subprocess.run(swarm_cmd, shell=True)
 
 
+def run_confirm_lmg_swarm(
+    cmd_path,
+    swarm_time,
+    scratch_gb,
+    process_gb,
+    num_cpu,
+    log_dir,
+    job_name,
+    partition,
+    n_batch,
+):
+    """
+    For notebooks/confirmatory/05_feat_cont.ipynb to get
+    baseline + bootstrap LMG importance on held-out set
+    """
+
+    swarm_cmd = " ".join(f"""swarm 
+        --time={swarm_time} 
+        --gres=lscratch:{scratch_gb} 
+        -g {process_gb} -t {num_cpu} 
+        --logdir={log_dir}  
+        --job-name={job_name} 
+        --partition={partition} 
+        -b {n_batch} 
+        {cmd_path}
+    """.split())
+    print(swarm_cmd)
+    subprocess.run(swarm_cmd, shell=True)
+
+
 ####################################################
 ################# MAKE CMD STRINGS #################
 ####################################################
 SPLIT_TOL = 0.2
 N_SPLITS = 3
 N_REPEATS = 10
+
+
+def make_confirm_lmg_cmd(
+    n_jobs,
+    all_perm_dir,
+    train_data_dir,
+    test_data_dir,
+    export_dir,
+    model_config_dict,
+    setup,
+    llm_model,
+    temp,
+    start_perm,
+    end_perm,
+    boot_iter,
+    boot_idx_list,
+):
+    """
+    For notebooks/confirmatory/05_feat_cont.ipynb to get
+    baseline + bootstrap LMG importance on held-out set
+    """
+    cmd_str_list = [
+        f"export PYTHONPATH={BASE_PATH};",
+        "export OMP_NUM_THREADS=1;",
+        "export OPENBLAS_NUM_THREADS=1;",
+        "export MKL_NUM_THREADS=1;",
+        "uv run",
+        "python -m src.confirm_lmg",
+        "--all_perm_dir",
+        str(all_perm_dir),
+        "--train_data_dir",
+        str(train_data_dir),
+        "--test_data_dir",
+        str(test_data_dir),
+        "--export_dir",
+        str(export_dir),
+        "--model_config_dict",
+        shlex.quote(json.dumps(model_config_dict)),
+        "--setup",
+        str(setup),
+        "--llm_model",
+        str(llm_model),
+        "--temp",
+        str(temp),
+        "--start_perm",
+        str(start_perm),
+        "--end_perm",
+        str(end_perm),
+        "--boot_iter",
+        str(boot_iter),
+        "--boot_idx_list",
+        shlex.quote(json.dumps(boot_idx_list)),
+        "--n_jobs",
+        str(n_jobs),
+    ]
+    return " ".join(cmd_str_list)
 
 
 def make_perm_level(

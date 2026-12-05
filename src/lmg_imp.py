@@ -14,6 +14,38 @@ import numpy as np
 from sklearn.metrics import r2_score
 
 
+def plot_contributions(plot_df, title, save_path=None):
+    """
+    Used for displaying aggregated feature contributions from LMG
+    """
+    import matplotlib.pyplot as plt
+    import seaborn as sns
+    from matplotlib.ticker import PercentFormatter
+
+    # Stack Train/test_parent/self_QT/SQT label
+    plot_df.columns = [c.replace("_", "\n") for c in plot_df.columns]
+    lim = np.max(np.abs(plot_df.values))
+    fig, ax = plt.subplots(figsize=(9, 8))
+    ax = sns.heatmap(
+        plot_df,
+        annot=True,
+        fmt=".1%",
+        vmin=-lim,
+        vmax=lim,
+        cmap=sns.diverging_palette(10, 130, as_cmap=True),
+        center=0,  # white/yellow midpoint at 0
+        cbar_kws={"format": PercentFormatter(xmax=1, decimals=1)},
+        ax=ax,
+    )
+    ax.set_xticklabels(ax.get_xticklabels(), rotation=0)  # keep stacked labels upright
+    plt.xlabel("Model")
+    plt.ylabel("Outcome")
+    plt.title(title)
+    plt.tight_layout()
+    if save_path:
+        plt.savefig(save_path, dpi=300, bbox_inches="tight")
+
+
 def get_confirm_lmg(
     parent_perm_dir,
     X_train,
@@ -23,18 +55,21 @@ def get_confirm_lmg(
     model_config_dict,
     start_perm,
     end_perm,
+    n_jobs=1,
 ):
     """
     Only for confirmatory analysis
     """
-    df_list = []
     # Order perm_dir, just to have stable ordering of null dist
     ordered_perm_dir = order_perm_dir(
         parent_perm_dir=parent_perm_dir, start_perm=start_perm, end_perm=end_perm
     )
     if len(ordered_perm_dir) == 0:
         raise ValueError("Passed parent_perm_dir contains no valid sub-directories!")
-    for perm_num, perm_dir in ordered_perm_dir:
+
+    def _run_one_perm(
+        perm_num, perm_dir, X_train, y_train, X_test, y_test, model_config_dict
+    ):
         perm_seed = get_perm_seed(perm_dir=perm_dir)
         lmg_df = get_perm_feat_imp(
             X_train=X_train,
@@ -44,14 +79,20 @@ def get_confirm_lmg(
             model_config_dict=model_config_dict,
             random_state=perm_seed,
         )
-        lmg_df = lmg_df.rename(
+        return lmg_df.rename(
             columns={
                 "original": f"original_{perm_num}",
                 "reversed": f"reversed_{perm_num}",
             }
         )
-        df_list.append(lmg_df)
-    combined_df = reduce(lambda left, right: left.join(right, how="outer"), df_list)
+
+    df_list = Parallel(n_jobs=n_jobs, verbose=10)(
+        delayed(_run_one_perm)(
+            perm_num, perm_dir, X_train, y_train, X_test, y_test, model_config_dict
+        )
+        for perm_num, perm_dir in ordered_perm_dir
+    )
+    combined_df = pd.concat(df_list, axis=1, join="outer")
     final_df = pd.DataFrame(
         {
             # avg for each outcome across all perms
